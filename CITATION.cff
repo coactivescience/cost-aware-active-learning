@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying paper."
+title: "Coactive Learning: a reference implementation of cost-aware active learning for autonomous materials discovery"
+authors:
+  - family-names: Ray
+    given-names: Debajyoti
+    affiliation: Coactive Science
+  - family-names: Srinivas
+    given-names: Niranjan
+    affiliation: Coactive Science
+version: 0.1.0
+date-released: 2026-06-02
+license: MIT
+repository-code: "https://github.com/coactivescience/cost-aware-active-learning"
+preferred-citation:
+  type: article
+  title: "Cost-Aware Active Learning for Autonomous Materials Discovery: Unifying Noisy Hypothesis Identification and No-Regret Optimization"
+  authors:
+    - family-names: Ray
+      given-names: Debajyoti
+    - family-names: Srinivas
+      given-names: Niranjan
+  year: 2026

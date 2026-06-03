@@ -1,0 +1,4 @@
+# CoAL reference implementation — intentionally minimal.
+numpy>=1.24
+# only needed to regenerate paper figures:
+matplotlib>=3.6
