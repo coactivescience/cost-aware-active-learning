@@ -21,9 +21,11 @@ loop for autonomous wet-chemistry campaigns:
   plus cross-feedstock **warm-starting**.
 
 On an autonomous-lab benchmark calibrated to the published PNNL CICERO results
-(Ritchhart et al., 2026), Coactive learning reaches target recovery in **2 to 6
-times fewer experiments and dollars** than a CICERO-style vanilla-BO baseline, on
-every random seed.
+(Ritchhart et al., 2026), Coactive learning **matches expert-guided Bayesian
+optimization without being given the chemistry**, and on the feedstock where the
+chemistry choice is non-obvious (NdFeB) it reaches target at **roughly one-fifth
+the cost** of a discovery-free agent that commits to a plausible but wrong default
+(hydroxide instead of oxalate, a failure mode CICERO itself documents).
 
 > **What this repository is (and is not).** The "lab" here is a *calibrated
 > simulator* of CICERO's published measurements, not new wet-lab experiments. The
@@ -72,32 +74,37 @@ Then open `app/index.html` in a browser to explore the campaigns interactively
    equivalents at ~86% yield; Sm purity peak ~92%; oxalate Fe/REE separation
    factor ~200 with hydroxide collapsing at high concentration; Nd/Pr separation
    up to ~1.34), and
-2. Coactive learning's cost-to-target is **no worse than vanilla BO on every one of
-   8 seeds**, on all three feedstocks, and
-3. removing the discovery phase erases most of the NdFeB advantage (the dominant
-   lever).
+2. on NdFeB, Coactive learning reaches target at **≥3× lower cost than the
+   discovery-free default agent on every seed**;
+3. across feedstocks, Coactive learning **matches expert-guided BO within 1.4×**
+   and reaches **≥93% of the achievable optimum**; and
+4. removing the discovery phase erases the NdFeB advantage (the dominant lever).
 
-### (b) Expected benchmark output (20 seeds, deterministic)
+### (b) Expected benchmark output (20 seeds)
 
-`run_benchmark.py` prints a table and writes `results/benchmark.json`. The headline
-rows:
+`run_benchmark.py` prints a table and writes `results/benchmark.json`. Cost-to-target
+(\$) and best **true** value reached, against the achievable optimum:
 
-| Feedstock | Coactive learning (exp / cost to target) | Vanilla BO | Cost speedup |
-|-----------|------------------------------------------|------------|--------------|
-| Produced water (Mg) | ~100 / ~$4{,}980 | ~202 / ~$10{,}080 | **~2.0×** |
-| SmCo (Sm)           | ~99 / ~$4{,}960  | ~293 / ~$14{,}640 | **~3.0×** |
-| NdFeB (Fe/REE)      | ~100 / ~$4{,}985 | 576 / $28{,}800   | **~5.8×** |
+| Feedstock (optimum) | Coactive | Vanilla BO (expert) | Vanilla BO (default) | Random |
+|---|---|---|---|---|
+| Produced water (99.2%) | $4,980 · 99.2 | $5,370 · 99.1 | $5,370 · 99.1 | $5,130 · 99.1 |
+| SmCo (92.0%)           | $7,600 · 88.9 | $9,450 · 90.4 | $9,450 · 90.4 | $10,170 · 86.8 |
+| NdFeB (216, sep.)      | $4,985 · 215.9 | $4,890 · 216.0 | **$24,090 · 215.9** | $24,090 · 215.2 |
 
-Coactive learning's numbers are deterministic (warm-start gives a reliable
-round-1 hit); the baseline carries seed variance, shown as mean ± std in the
-printed table. It also writes the LaTeX tables consumed by the paper
-(`paper/tables/main_results.tex`, `paper/tables/ablation.tex`).
+Read this honestly: Coactive learning **ties the expert-guided baseline** everywhere
+(it never needs to be told the chemistry), and its large win is concentrated on
+**NdFeB**, where a discovery-free agent commits to the plausible default (hydroxide)
+and must backtrack to oxalate — costing ~4.8× more. On produced water and SmCo the
+target is obvious, so the expert and default baselines coincide and discovery is a
+small overhead, not a saving (on the 1-D produced-water case random is competitive).
+The script also writes the LaTeX tables consumed by the paper.
 
 ### (c) Figures
 
-`make_figures.py` writes four vector PDFs to `paper/figures/`: the cost-to-target
-race, the ablation, the 2D GP surrogate with its acquisition surface, and the EC²
-decision-region posterior. These are exactly the figures in the paper.
+`make_figures.py` writes four vector PDFs to `paper/figures/`: the convergence-to-
+optimum curves (best true value vs experiments, with the achievable optimum as a
+ceiling), the ablation, the 2D GP surrogate with its acquisition surface, and the
+EC² decision-region posterior. These are exactly the figures in the paper.
 
 ---
 

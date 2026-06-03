@@ -28,17 +28,35 @@ def test_simulators_match_paper():
     assert 1.25 <= float(np.max(sim.ndfeb_ndpr_sepfactor(np.linspace(0, 3, 50), np.full(50, 3.0)))) <= 1.45
 
 
-def test_coactive_beats_baseline_every_seed():
+def test_discovery_saves_on_ndfeb_every_seed():
+    # On NdFeB (a non-obvious chemistry choice), Coactive is far cheaper-to-target
+    # than a discovery-free agent that commits to the plausible default (hydroxide).
+    for seed in range(8):
+        co = run_campaign("ndfeb", "coactive", seed=seed)["summary"]
+        df = run_campaign("ndfeb", "vanilla_bo", seed=seed)["summary"]
+        assert co["reached"] and df["reached"], (seed, co, df)
+        assert co["cost_to_target"] * 3.0 <= df["cost_to_target"], (seed, co, df)
+
+
+def test_coactive_matches_expert_bo():
+    # Across feedstocks, Coactive should match expert-guided BO within a small factor
+    # (it neither needs the expert nor pays a large premium for the discovery step).
     for fs in FEEDSTOCKS:
-        for seed in range(8):
-            co = run_campaign(fs, "coactive", seed=seed)["summary"]
-            bl = run_campaign(fs, "vanilla_bo", seed=seed)["summary"]
-            assert co["cost_to_target"] <= bl["cost_to_target"], (fs, seed, co, bl)
-            assert co["reached"], (fs, seed)
+        co = np.mean([run_campaign(fs, "coactive", seed=s)["summary"]["cost_to_target"] for s in range(8)])
+        ex = np.mean([run_campaign(fs, "vanilla_oracle", seed=s)["summary"]["cost_to_target"] for s in range(8)])
+        assert co <= 1.4 * ex, (fs, co, ex)
+
+
+def test_coactive_is_near_optimal():
+    # Best true value found should be close to the achievable optimum on every feedstock.
+    for fs in FEEDSTOCKS:
+        runs = [run_campaign(fs, "coactive", seed=s)["summary"] for s in range(8)]
+        ratio = np.mean([r["best_true"] / r["true_optimum"] for r in runs])
+        assert ratio >= 0.93, (fs, ratio)
 
 
 def test_discovery_is_dominant_lever():
-    # removing discovery should erase most of the cost advantage on NdFeB
+    # Removing discovery erases the NdFeB advantage; cost-normalization alone does not.
     full = np.mean([run_campaign("ndfeb", "coactive", seed=s)["summary"]["cost_to_target"] for s in range(5)])
     nod = np.mean([run_campaign("ndfeb", "no_disc", seed=s)["summary"]["cost_to_target"] for s in range(5)])
     assert nod > 3 * full
@@ -46,6 +64,8 @@ def test_discovery_is_dominant_lever():
 
 if __name__ == "__main__":
     test_simulators_match_paper(); print("[ok] simulators match the PNNL paper")
-    test_coactive_beats_baseline_every_seed(); print("[ok] Coactive learning <= vanilla cost-to-target on every seed")
+    test_discovery_saves_on_ndfeb_every_seed(); print("[ok] Coactive >=3x cheaper than default agent on NdFeB, every seed")
+    test_coactive_matches_expert_bo(); print("[ok] Coactive matches expert-guided BO within 1.4x on all feedstocks")
+    test_coactive_is_near_optimal(); print("[ok] Coactive reaches >=93% of the achievable optimum")
     test_discovery_is_dominant_lever(); print("[ok] discovery is the dominant lever on NdFeB")
     print("ALL TESTS PASSED")

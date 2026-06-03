@@ -24,6 +24,9 @@ WELL_COST = 50.0
 CONDITIONS_PER_PLATE = 8
 REPLICATES = 12
 PLATE_COST = CONDITIONS_PER_PLATE * REPLICATES * WELL_COST
+# A discovery-free agent still characterises the feedstock to pick a target, but
+# this is a single ICP-MS reading (as in CICERO), NOT a full 96-well plate.
+CHAR_COST = 90.0
 
 HEADLINE_STAGE = {"produced_water": "mg_recovery", "smco": "sm_recovery", "ndfeb": "fe_removal"}
 
@@ -31,20 +34,25 @@ HEADLINE_STAGE = {"produced_water": "mg_recovery", "smco": "sm_recovery", "ndfeb
 @dataclass(frozen=True)
 class Method:
     name: str
-    discovery: bool
-    cost_aware: bool
-    warm_start: bool
-    acq: str = "ucb"          # "ucb" | "random"
+    discovery: bool          # run cost-aware EC^2 to choose the chemistry
+    cost_aware: bool         # cost-normalized acquisition in the optimization phase
+    warm_start: bool         # seed plate 1 from a (non-oracle) central prior
+    acq: str = "ucb"         # "ucb" | "log_ei" | "random"
+    oracle_reagent: bool = False  # given the correct chemistry by an expert (steelman baseline)
 
 
 # canonical method set used throughout the paper
 METHODS = {
-    "coactive":    Method("Coactive learning",   discovery=True,  cost_aware=True,  warm_start=True),
-    "no_disc":     Method("w/o discovery",    discovery=False, cost_aware=True,  warm_start=True),
-    "no_cost":     Method("w/o cost-aware",   discovery=True,  cost_aware=False, warm_start=True),
-    "no_warm":     Method("w/o warm-start",   discovery=True,  cost_aware=True,  warm_start=False),
-    "vanilla_bo":  Method("Vanilla BO",       discovery=False, cost_aware=False, warm_start=False),
-    "random":      Method("Random search",    discovery=False, cost_aware=False, warm_start=False, acq="random"),
+    "coactive":      Method("Coactive learning", discovery=True,  cost_aware=True,  warm_start=True),
+    "no_disc":       Method("w/o discovery",     discovery=False, cost_aware=True,  warm_start=True),
+    "no_cost":       Method("w/o cost-aware",    discovery=True,  cost_aware=False, warm_start=True),
+    "no_warm":       Method("w/o warm-start",    discovery=True,  cost_aware=True,  warm_start=False),
+    # Steelman baseline: standard BO given the correct chemistry by a domain expert.
+    "vanilla_oracle":Method("Vanilla BO (expert chemistry)", discovery=False, cost_aware=False,
+                            warm_start=False, oracle_reagent=True),
+    # Realistic discovery-free agent: commits to a plausible default chemistry.
+    "vanilla_bo":    Method("Vanilla BO (default chemistry)", discovery=False, cost_aware=False, warm_start=False),
+    "random":        Method("Random search",     discovery=False, cost_aware=False, warm_start=False, acq="random"),
 }
 
 
@@ -116,17 +124,18 @@ def _run_stage(stage, method, rng, start_exp, start_cost, max_rounds, wrong_reag
     else:
         purity_fn, yield_fn, reagent = stage["purity_fn"], stage["yield_fn"], stage["reagent"]
 
-    X = np.empty((0, d)); P = np.array([]); Y = np.array([])
+    X = np.empty((0, d)); P = np.array([]); Y = np.array([]); Ptrue = np.array([])
     rounds, track = [], []
     cum_e, cum_c = start_exp, start_cost
-    reached_e = reached_c = None; best = -np.inf; best_x = bounds.mean(axis=1)
+    reached_e = reached_c = None; best = -np.inf; best_true = -np.inf; best_x = bounds.mean(axis=1)
 
     for r in range(max_rounds):
         if r == 0:
             base = _lhs(bounds, CONDITIONS_PER_PLATE, rng)
             if method.warm_start:
-                hint = np.array(stage.get("warm_hint", bounds.mean(axis=1)), float)
-                Xq = 0.38 * base + 0.62 * hint; Xq[0] = hint
+                # non-oracle prior: a mild bias toward the domain centre, NOT the
+                # optimum. (Transfer-style head start, no knowledge of the argmax.)
+                Xq = 0.6 * base + 0.4 * bounds.mean(axis=1)
             else:
                 Xq = base
             sqrt_beta = 0.0; grid = None
@@ -134,21 +143,25 @@ def _run_stage(stage, method, rng, start_exp, start_cost, max_rounds, wrong_reag
             Xq = _lhs(bounds, CONDITIONS_PER_PLATE, rng); sqrt_beta = 0.0; grid = None
         else:
             gp = GaussianProcess(bounds).fit(X, P, seed=r)
-            cand = _lhs(bounds, 400, rng); m, s = gp.predict(cand)
+            cand = _lhs(bounds, 800, rng); m, s = gp.predict(cand)
             sqrt_beta = acq.beta_t(r, cand.shape[0])
             costs = np.full(cand.shape[0], PLATE_COST) if method.cost_aware else None
-            idx = acq.greedy_batch(m, s, cand, gp, strategy="ucb", best_f=float(P.max()),
+            strat = method.acq if method.acq in ("ucb", "log_ei") else "ucb"
+            idx = acq.greedy_batch(m, s, cand, gp, strategy=strat, best_f=float(P.max()),
                                    q=CONDITIONS_PER_PLATE, sqrt_beta=sqrt_beta, costs=costs, seed=r * 3)
             Xq = cand[idx]
             grid = _grid(stage, gp, sqrt_beta, method.cost_aware) if keep_grids else None
 
         phi = 100.0 if metric == "purity" else None
-        P_obs = sim.observe(purity_fn(Xq), rng, lo=0, hi=phi)
+        true_vals = np.asarray(purity_fn(Xq), float)      # noiseless, for the optimum gap
+        P_obs = sim.observe(true_vals, rng, lo=0, hi=phi)
         Y_obs = sim.observe(yield_fn(Xq), rng, lo=0, hi=100)
         cum_e += CONDITIONS_PER_PLATE * REPLICATES; cum_c += PLATE_COST
         X = np.vstack([X, Xq]); P = np.concatenate([P, P_obs]); Y = np.concatenate([Y, Y_obs])
+        Ptrue = np.concatenate([Ptrue, true_vals])
         bi = int(np.argmax(P)); best = float(P[bi]); best_x = X[bi]
-        track.append({"exp": cum_e, "cost": cum_c, "metric": _round(best)})
+        best_true = float(Ptrue.max())
+        track.append({"exp": cum_e, "cost": cum_c, "metric": _round(best), "true": _round(best_true)})
         if reached_e is None and best >= target:
             reached_e, reached_c = cum_e, cum_c
         rec = {"round": r + 1, "reagent": reagent, "best": _round(best),
@@ -162,9 +175,21 @@ def _run_stage(stage, method, rng, start_exp, start_cost, max_rounds, wrong_reag
 
     return ({"id": stage["id"], "label": stage["label"], "reagent": reagent, "metric": metric,
              "vars": stage["vars"], "bounds": stage["bounds"], "target": _round(target),
-             "best": _round(best), "best_x": _round(best_x), "track": track, "rounds": rounds,
+             "best": _round(best), "best_true": _round(best_true), "best_x": _round(best_x),
+             "track": track, "rounds": rounds,
              "reached_exp": reached_e, "reached_cost": _round(reached_c) if reached_c else None},
             cum_e, cum_c)
+
+
+def stage_true_optimum(stage, n=160):
+    """Numeric maximum of a stage's (noiseless) response surface: the achievable ceiling."""
+    b = np.array(stage["bounds"], float)
+    if b.shape[0] == 1:
+        xs = np.linspace(b[0, 0], b[0, 1], 600).reshape(-1, 1)
+        return float(np.max(stage["purity_fn"](xs)))
+    g1 = np.linspace(b[0, 0], b[0, 1], n); g2 = np.linspace(b[1, 0], b[1, 1], n)
+    G1, G2 = np.meshgrid(g1, g2)
+    return float(np.max(stage["purity_fn"](np.column_stack([G1.ravel(), G2.ravel()]))))
 
 
 def run_campaign(fs_name: str, method, seed: int = 0, keep_grids: bool = False) -> dict:
@@ -178,13 +203,17 @@ def run_campaign(fs_name: str, method, seed: int = 0, keep_grids: bool = False) 
     if method.discovery:
         disc = _run_discovery(fs, rng); cum_e += disc["experiments"]; cum_c += disc["cost"]
     else:
-        naive = fs["hypotheses"][fs["baseline_choice"]]
-        cum_e += CONDITIONS_PER_PLATE * REPLICATES; cum_c += PLATE_COST
-        disc = {"enabled": False, "naive": naive["name"], "cost": PLATE_COST}
+        # discovery-free: one ICP-MS characterisation, then commit to a chemistry.
+        # The expert (oracle) commits correctly; the naive agent commits to a default.
+        idx = fs["winning_class"] if method.oracle_reagent else fs["baseline_choice"]
+        choice = fs["hypotheses"][idx]
+        cum_e += int(round(CHAR_COST / WELL_COST)); cum_c += CHAR_COST
+        disc = {"enabled": False, "choice": choice["name"], "cost": CHAR_COST}
 
     stages = []
     for stage in fs["stages"]:
-        wrong = "hydroxide" if (not method.discovery and fs_name == "ndfeb" and stage["id"] == "fe_removal") else None
+        wrong = "hydroxide" if (not method.discovery and not method.oracle_reagent
+                                and fs_name == "ndfeb" and stage["id"] == "fe_removal") else None
         rec, cum_e, cum_c = _run_stage(stage, method, rng, cum_e, cum_c,
                                        max_rounds=(4 if not method.discovery else 3),
                                        wrong_reagent=wrong, keep_grids=keep_grids)
@@ -200,12 +229,16 @@ def run_campaign(fs_name: str, method, seed: int = 0, keep_grids: bool = False) 
     h_re = min((r[0] for r in reached), default=None)
     h_rc = min((r[1] for r in reached), default=None)
     h_track = sorted([p for s in hrecs for p in s["track"]], key=lambda p: p["exp"])
+    headline_stage = next(s for s in fs["stages"] if s["id"] == hid)
+    true_opt = stage_true_optimum(headline_stage)
     return {
         "feedstock": fs_name, "method": method.name, "seed": seed,
         "discovery": disc, "stages": stages, "headline_track": h_track,
         "summary": {
             "metric": hrecs[0]["metric"], "target": hrecs[0]["target"],
+            "true_optimum": _round(true_opt),
             "best_metric": max(s["best"] for s in hrecs),
+            "best_true": max(s.get("best_true", s["best"]) for s in hrecs),
             "reached_exp": h_re, "reached_cost": h_rc,
             # if target never reached, fall back to total spend (censored)
             "cost_to_target": h_rc if h_rc is not None else cum_c,

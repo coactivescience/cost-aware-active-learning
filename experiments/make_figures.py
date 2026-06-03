@@ -37,9 +37,9 @@ Q = json.load(open(os.path.join(RESULTS, "qualitative.json")))
 FS = B["config"]["feedstocks"]; FSL = B["fs_label"]
 
 
-def _step_interp(track, xgrid):
+def _step_interp(track, xgrid, key="true"):
     """best-so-far step interpolation of a headline track onto xgrid."""
-    xs = np.array([p["exp"] for p in track]); ys = np.array([p["metric"] for p in track])
+    xs = np.array([p["exp"] for p in track]); ys = np.array([p[key] for p in track])
     out = np.full(len(xgrid), np.nan)
     for i, x in enumerate(xgrid):
         m = xs <= x
@@ -49,28 +49,31 @@ def _step_interp(track, xgrid):
 
 
 def fig_convergence():
-    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.25))
+    """Best TRUE value found vs experiments, with the achievable optimum as a ceiling."""
+    fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4))
+    series = [("vanilla_bo", COPPER, "Vanilla BO (default)"),
+              ("vanilla_oracle", GREEN, "Vanilla BO (expert)"),
+              ("coactive", CYAN, "Coactive learning")]
     for ax, fs in zip(axes, FS):
-        tr_co = B["tracks"][fs]["coactive"]; tr_bl = B["tracks"][fs]["vanilla_bo"]
-        tgt = _target_for(fs); metric = _metric_for(fs)
-        xmax = max(max(p["exp"] for p in t) for t in tr_co + tr_bl)
-        xg = np.linspace(0, xmax, 60)
-        for tracks, color, lab in [(tr_bl, COPPER, "Vanilla BO"), (tr_co, CYAN, "Coactive learning")]:
-            M = np.vstack([_step_interp(t, xg) for t in tracks])
+        tgt = _target_for(fs); metric = _metric_for(fs); opt = B["true_optimum"][fs]
+        xmax = max(max(p["exp"] for p in t) for m in series for t in B["tracks"][fs][m[0]])
+        xg = np.linspace(0, xmax, 80)
+        for mk, color, lab in series:
+            M = np.vstack([_step_interp(t, xg, "true") for t in B["tracks"][fs][mk]])
             mean = np.nanmean(M, axis=0); sd = np.nanstd(M, axis=0)
-            ax.plot(xg, mean, color=color, lw=1.8, label=lab, zorder=3)
-            ax.fill_between(xg, mean - sd, mean + sd, color=color, alpha=0.15, lw=0, zorder=1)
-        ax.axhline(tgt, ls="--", lw=1.0, color=GREEN, zorder=2)
+            ax.plot(xg, mean, color=color, lw=1.7, label=lab, zorder=3)
+            ax.fill_between(xg, mean - sd, mean + sd, color=color, alpha=0.13, lw=0, zorder=1)
+        ax.axhline(opt, ls="-", lw=1.0, color=GREY, alpha=0.8, zorder=2)      # achievable optimum
+        ax.axhline(tgt, ls="--", lw=1.0, color="#444", alpha=0.7, zorder=2)   # target
         ax.set_title(FSL[fs], fontsize=8.5)
         ax.set_xlabel("experiments (wells)")
-        ax.grid(True, color=GREY, alpha=0.18, lw=0.5)
-        ax.set_ylabel("best " + ("purity (%)" if metric == "purity" else "sep. factor"))
+        ax.grid(True, color=GREY, alpha=0.16, lw=0.5)
+        ax.set_ylabel("best true " + ("purity (%)" if metric == "purity" else "sep. factor"))
         if fs == "ndfeb":
             ax.set_yscale("log")
-    axes[0].legend(frameon=False, loc="lower right")
-    # one shared target annotation
-    axes[-1].text(0.97, 0.06, "target", color=GREEN, ha="right", va="bottom",
-                  transform=axes[-1].transAxes, fontsize=7.5)
+        ax.text(0.97, 0.97, "optimum", color=GREY, ha="right", va="top",
+                transform=ax.transAxes, fontsize=7)
+    axes[0].legend(frameon=False, loc="lower right", fontsize=6.8)
     fig.tight_layout(w_pad=1.2)
     fig.savefig(os.path.join(FIG, "fig_convergence.pdf")); plt.close(fig)
 
@@ -84,18 +87,21 @@ def _metric_for(fs):
 
 
 def fig_ablation():
-    methods = ["coactive", "no_disc", "no_cost", "no_warm"]
-    names = {"coactive": "Coactive learning", "no_disc": "w/o discovery", "no_cost": "w/o cost-aware", "no_warm": "w/o warm-start"}
-    colors = {"coactive": CYAN, "no_disc": COPPER, "no_cost": GREY, "no_warm": "#b58bd6"}
-    fig, ax = plt.subplots(figsize=(4.4, 2.5))
-    x = np.arange(len(FS)); w = 0.2
+    """Cost-to-target by ablation (absolute dollars; log scale spans the NdFeB gap)."""
+    methods = ["coactive", "no_disc", "no_cost", "no_warm", "vanilla_bo"]
+    names = {"coactive": "Coactive", "no_disc": "w/o discovery", "no_cost": "w/o cost-aware",
+             "no_warm": "w/o warm-start", "vanilla_bo": "Vanilla BO (default)"}
+    colors = {"coactive": CYAN, "no_disc": COPPER, "no_cost": GREY, "no_warm": "#b58bd6",
+              "vanilla_bo": "#9aa7b8"}
+    fig, ax = plt.subplots(figsize=(5.2, 2.5))
+    x = np.arange(len(FS)); w = 0.16
     for i, mk in enumerate(methods):
-        vals = [B["agg"][fs][mk]["cost_speedup_vs_vanilla"] for fs in FS]
-        ax.bar(x + (i - 1.5) * w, vals, w, label=names[mk], color=colors[mk], edgecolor="white", lw=0.5)
-    ax.axhline(1.0, ls=":", color=GREY, lw=1.0)
+        vals = [B["agg"][fs][mk]["cost_mean"] for fs in FS]
+        ax.bar(x + (i - 2) * w, vals, w, label=names[mk], color=colors[mk], edgecolor="white", lw=0.4)
+    ax.set_yscale("log")
     ax.set_xticks(x); ax.set_xticklabels([FSL[f] for f in FS], fontsize=7.5)
-    ax.set_ylabel("cost-to-target speedup\nvs.\\ Vanilla BO ($\\times$)")
-    ax.legend(frameon=False, ncol=2, fontsize=7.2, loc="upper left")
+    ax.set_ylabel("cost-to-target (\\$)")
+    ax.legend(frameon=False, ncol=2, fontsize=6.8, loc="upper left")
     ax.grid(True, axis="y", color=GREY, alpha=0.18, lw=0.5)
     fig.tight_layout(); fig.savefig(os.path.join(FIG, "fig_ablation.pdf")); plt.close(fig)
 

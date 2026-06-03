@@ -4,7 +4,9 @@ __pycache__/
 *.egg-info/
 .ipynb_checkpoints/
 
-# LaTeX build artifacts (keep coal.tex, references.bib, coal.bbl, coal.pdf, figures/, tables/)
+# LaTeX build artifacts. The paper is built from source:
+#   cd paper && latexmk -pdf coactive.tex
+# (figures/*.pdf and tables/*.tex ARE tracked, since the paper needs them.)
 paper/*.aux
 paper/*.log
 paper/*.out
@@ -12,8 +14,9 @@ paper/*.blg
 paper/*.fls
 paper/*.fdb_latexmk
 paper/*.synctex.gz
+paper/*.bbl
+paper/coactive.pdf
 paper/tmp*.tmp
-# stale artifacts from the pre-rename file name (coal.* -> coactive.*)
 paper/coal.*
 
 # OS

@@ -7,7 +7,7 @@ Debajyoti Ray and Niranjan Srinivas (Coactive Science), 2026.
 ## Build
 
 ```bash
-latexmk -pdf coactive.tex        # -> coactive.pdf  (11 pages)
+latexmk -pdf coactive.tex        # -> coactive.pdf  (12 pages)
 ```
 
 Requires a standard TeX Live with `natbib`, `booktabs`, `mdframed`, and `amsthm`.

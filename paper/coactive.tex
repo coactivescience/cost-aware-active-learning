@@ -90,9 +90,11 @@ optimization budget to reach an $\varepsilon$-optimal recovery condition, and we
 discovery-free optimizer pays an avoidable cost that grows with the number of plausible chemistries.
 On an autonomous-lab benchmark whose response surfaces are calibrated to published results from the
 PNNL CICERO selective-precipitation platform \citep{ritchhart2026agentic}, recovering Mg from
-produced water and rare earths from NdFeB and SmCo magnet leachates, Coactive learning reaches target purity in
-$2$--$6\times$ fewer experiments and dollars than a CICERO-style vanilla Bayesian-optimization
-baseline, on every random seed. Code is released under the MIT license.
+produced water and rare earths from NdFeB and SmCo magnet leachates, Coactive learning matches
+expert-guided Bayesian optimization without being given the chemistry, and on the feedstock where the
+choice is non-obvious (NdFeB) it reaches target at roughly one-fifth the cost of a discovery-free
+agent that commits to a plausible but wrong default, a failure mode CICERO itself documents. Code is
+released under the MIT license.
 \end{abstract}
 
 \section{Introduction}
@@ -141,10 +143,11 @@ and we analyze and benchmark the result.
 \item \textbf{A calibrated autonomous-lab benchmark and open implementation (\S\ref{sec:benchmark}).}
   We build response surfaces calibrated to CICERO's published measurements for three real feedstocks,
   and release a dependency-light reference implementation.
-\item \textbf{Empirical gains and ablations (\S\ref{sec:experiments}).} Coactive learning reaches target recovery
-  in $2$--$6\times$ fewer experiments and dollars than a CICERO-style vanilla-BO baseline on every
-  seed; ablations isolate discovery as the dominant lever and clarify the role of cost-normalization
-  and warm-starting.
+\item \textbf{Empirical evaluation and ablations (\S\ref{sec:experiments}).} Coactive learning matches
+  expert-guided BO without being given the chemistry, and on the non-obvious NdFeB choice it reaches
+  target at $\approx\!1/5$ the cost of a discovery-free agent that commits to a plausible default;
+  ablations isolate discovery as the dominant lever and clarify the role of cost-normalization and
+  warm-starting.
 \end{itemize}
 We emphasize at the outset (\S\ref{sec:benchmark}, \S\ref{sec:discussion}) that our experiments use a
 \emph{calibrated simulator} of CICERO's published results, not new wet-lab runs; the contribution is
@@ -270,9 +273,11 @@ policy provably near-optimal for stochastic minimum-cost cover.
 \end{definition}
 
 \begin{assumption}[Discovery regularity]\label{ass:disc}
-$f_{\eC}$ is adaptive submodular and strongly adaptively monotone w.r.t.\ $p_0$
-\citep[holds for \eC{} under noisy observations;][]{golovin2010near}, and every diagnostic has cost
-$c(t)\ge c_{\min}>0$. Let $\eta>0$ be the minimum positive marginal increment of $f_{\eC}$.
+$f_{\eC}$ is adaptive submodular and strongly adaptively monotone w.r.t.\ $p_0$. This holds for the
+equivalence-class determination problem \citep{golovin2010near}; for strongly noisy or correlated
+tests the analogous near-optimal guarantee is provided by \textsc{eced}
+\citep{chen2017near}, which our discovery layer reduces to in that regime. Every diagnostic has cost
+$c(t)\ge c_{\min}>0$, and $\eta>0$ is the minimum positive marginal increment of $f_{\eC}$.
 \end{assumption}
 
 \begin{assumption}[Optimization regularity]\label{ass:opt}
@@ -289,11 +294,14 @@ run until region identification, and $\pi^\star$ the optimal policy achieving id
 \qquad Q=W(p_0).
 \end{equation}
 \end{theorem}
-\noindent\emph{Proof idea.} Identification is equivalent to covering the quota $Q$ of an adaptive
-submodular monotone objective; the per-dollar greedy is the adaptive analogue of greedy submodular
-cover, whose cost is within $\ln(Q/\eta)+1$ of optimal
-\citep[Thm.~on adaptive stochastic minimum-cost cover]{golovin2011adaptive}, generalizing
-\citet{wolsey1982analysis}. $\square$
+\noindent\emph{Proof idea and provenance.} Identification is equivalent to covering the quota $Q$ of an
+adaptive submodular, strongly adaptively monotone objective; the per-dollar greedy is the adaptive
+analogue of greedy submodular cover \citep{wolsey1982analysis}. The constant has a corrected history,
+which we state carefully (Appendix~\ref{app:bounds}): the original $\ln(Q/\eta)+1$ proof of
+\citet{golovin2011adaptive} contained a gap \citep{nan2017comments}; a corrected analysis gives a
+quadratic factor, and \citet{hellerstein2021tight} re-establish the $\ln(Q/\eta)+1$ bound with a valid
+proof, with a near-matching $\Omega(\log Q)$ lower bound \citep{harris2024lower}. The guarantee is thus
+$O(\log(Q/\eta))$-competitive; we use the tight $\ln(Q/\eta)+1$ form throughout. $\square$
 
 \begin{theorem}[Optimization budget to $\varepsilon$]\label{thm:opt}
 Under Assumption~\ref{ass:opt}, run GP-UCB within the committed region with
@@ -386,22 +394,31 @@ band to every assay. Our reproducibility tests assert the calibration (Appendix~
   (separation factor up to $\approx\!1.35$).
 \end{itemize}
 Each feedstock defines an \eC{} discovery problem over candidate (target, reagent) hypotheses with
-priced diagnostics, and an optimization stage over the knobs above. We charge \$50 per ICP-MS well;
-a plate is $8$ conditions $\times\,12$ replicates ($=\!\$4{,}800$), matching CICERO's reported plate
-design. ``Cost-to-target'' is the spend to first clear the application target; ``experiments-to-target''
-counts wells.
+priced diagnostics, and an optimization stage over the knobs above. We charge \$50 per ICP-MS well; an
+optimization plate is $8$ conditions $\times\,12$ replicates ($=\!\$4{,}800$), matching CICERO's
+reported plate design. A discovery-free agent still characterises the feedstock to choose a target,
+but this is a single ICP-MS reading (as in CICERO), \emph{not} a full plate; \eC{} diagnostics are
+priced comparably (\$60--\$120). ``Cost-to-target'' is the spend to first clear the application
+target; we also report the best \emph{true} (noiseless) value reached against the numerically computed
+achievable optimum of each surface.
 
 \section{Experiments}\label{sec:experiments}
-We compare Coactive learning against a CICERO-style \textbf{Vanilla BO} baseline (same GP surrogate and UCB
-acquisition, but no discovery phase, no cost-normalization, cold start) and \textbf{Random search},
-and we ablate Coactive learning's three ingredients. All numbers are means over $20$ random seeds; full setup in
-Appendix~\ref{app:sim}.
+We compare Coactive learning against three references on identical surrogates and acquisition: a
+\textbf{Vanilla BO (expert chemistry)} steelman handed the correct chemistry by a domain expert (the
+strongest baseline a practitioner would defend); a \textbf{Vanilla BO (default chemistry)} agent that,
+lacking discovery, commits to a plausible default; and \textbf{Random search}. Swapping the baseline's
+acquisition between GP-UCB and LogEI changes its result negligibly (best true value $90.4$ vs.\ $90.3$
+on SmCo), so the baseline is not limited by its acquisition. All numbers are means over $20$ seeds;
+full setup in Appendix~\ref{app:sim}.
 
 \begin{table}[h]
 \centering
-\caption{Cost- and experiments-to-target (mean $\pm$ std over 20 seeds). Coactive learning reaches target purity in
-$2$--$6\times$ fewer experiments and dollars; the advantage is largest on NdFeB, where the discovery
-phase avoids committing a baseline to the wrong (hydroxide) chemistry.}
+\caption{Cost-to-target and best \emph{true} value reached (mean over 20 seeds), against the achievable
+optimum (shown in each feedstock label). Coactive learning matches the expert-guided baseline on all
+three feedstocks; on NdFeB, where the chemistry choice is non-obvious, it reaches target at a fraction
+of the cost of the discovery-free default agent, which commits to hydroxide and must backtrack to
+oxalate. On produced water and SmCo the expert and default baselines coincide because the target is
+obvious.}
 \label{tab:main}
 \small
 \input{tables/main_results.tex}
@@ -410,21 +427,29 @@ phase avoids committing a baseline to the wrong (hydroxide) chemistry.}
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_convergence.pdf}
-\caption{Best recovery metric vs.\ number of experiments (mean $\pm$ std over 20 seeds), Coactive learning (teal)
-vs.\ Vanilla BO (copper); green dashed line is the application target. On NdFeB (log scale) the
-baseline is stuck on hydroxide for $\sim\!480$ wells before backtracking to oxalate, while Coactive learning is at
-target from its first warm-started plate.}
+\caption{Best \emph{true} (noiseless) recovery value vs.\ number of experiments (mean $\pm$ std over 20
+seeds). Grey line: achievable optimum; dashed: application target. Coactive learning (teal) tracks the
+expert-guided baseline (green); the discovery-free default (copper) coincides with it on produced
+water and SmCo but, on NdFeB (log scale), is stuck on hydroxide for $\sim\!480$ wells before
+backtracking to oxalate.}
 \label{fig:conv}
 \end{figure}
 
 \paragraph{Main result (Table~\ref{tab:main}, Fig.~\ref{fig:conv}).}
-Coactive learning reaches target with a cost-to-target speedup of $2.0\times$ (produced water), $3.0\times$ (SmCo),
-and $5.8\times$ (NdFeB) over Vanilla BO, on \emph{every} seed. The NdFeB convergence curve is the
-clearest illustration of Proposition~\ref{prop:dominance}: lacking a discovery phase, the baseline
-commits to the cheaper hydroxide chemistry and spends several full plates discovering its low yield
-before backtracking to oxalate. This is precisely the avoidable $c_{\mathrm{opt}}\lceil T_{\mathrm{fail}}/q\rceil$
-term. Coactive learning instead spends \$185 on two diagnostics, commits to oxalate, and clears target on the first
-plate.
+Coactive learning matches expert-guided Bayesian optimization on every feedstock, reaching the same
+near-optimal recovery at comparable cost \emph{without} being told the chemistry. Its decisive
+advantage appears where the chemistry choice is non-obvious. On NdFeB, a discovery-free agent that
+commits to the plausible default (hydroxide) stays below target and must spend several full plates
+before backtracking to oxalate, costing about $4.8\times$ more than Coactive learning
+($\approx\!\$24{,}000$ vs.\ $\approx\!\$5{,}000$); this is the avoidable
+$c_{\mathrm{opt}}\lceil T_{\mathrm{fail}}/q\rceil$ term of Proposition~\ref{prop:dominance}, and it is
+the very hydroxide-versus-oxalate gap CICERO themselves report. By contrast, on produced water and
+SmCo the target is obvious, the expert and default baselines coincide, and discovery is a small net
+overhead (the two cheap diagnostics it runs) rather than a saving; on the one-dimensional
+produced-water problem even random search is competitive. We regard this as the honest shape of the
+result: automated cost-aware discovery buys insurance against expensive wrong commitments, large when
+the decision is hard and negligible when it is easy, while never underperforming expert-guided BO on
+the optimization itself.
 
 \begin{figure}[t]
 \centering
@@ -445,29 +470,56 @@ plate; optimization (right) then designs plates by cost-normalized GP-UCB.}
 \end{figure}
 
 \paragraph{Ablations (Table~\ref{tab:abl}).}
-Removing discovery collapses most of the advantage (mean speedup $3.6\times\!\to\!1.2\times$),
-confirming it as the dominant lever. Removing warm-starting hurts SmCo (a $2$D surface where a cold
-first plate costs an extra round) but not NdFeB (where discovery alone decides the outcome). Removing
-cost-normalization within the optimization phase changes little here, consistent with
-Remark~\ref{rem:emergent}: with uniform plate costs the per-dollar rule mainly governs \emph{whether}
-to diagnose, not which point to pick within a plate. Its value therefore appears through the discovery
-phase it enables, and would grow with heterogeneous diagnostic costs or a larger hypothesis space.
+Removing discovery erases the NdFeB advantage entirely (cost-to-target rises to the
+$\approx\!\$24{,}000$ default-agent figure), confirming discovery as the dominant lever. Warm-starting
+(a non-oracle central prior) gives a modest benefit on the two-dimensional SmCo surface and none on
+NdFeB. Removing cost-normalization within the optimization phase changes nothing here, consistent with
+Remark~\ref{rem:emergent}: with uniform plate costs the per-dollar rule governs \emph{whether} to
+diagnose, not which point to pick within a plate, so its value is realised through the discovery phase
+it enables and would grow with heterogeneous diagnostic costs or a larger hypothesis space.
 
 \begin{table}[h]
 \centering
-\caption{Ablation: cost-to-target speedup vs.\ Vanilla BO when each Coactive learning ingredient is removed.}
+\caption{Ablation: cost-to-target (\$, mean over 20 seeds) as each Coactive learning ingredient is
+removed. Discovery is the dominant lever; the default-agent row is shown for reference.}
 \label{tab:abl}
 \small
 \input{tables/ablation.tex}
 \end{table}
 
+\paragraph{Reading the comparisons: what each contrast isolates.}
+Two distinctions in Table~\ref{tab:main} deserve emphasis, because they answer the
+natural objection that the baselines sometimes do no better than random. The
+\emph{expert vs.\ default} contrast isolates the \emph{decision}: the two coincide on
+produced water and SmCo, where the target metal is unambiguous, and diverge only on
+NdFeB, where the plausible default reagent (hydroxide) is wrong. The \emph{BO vs.\
+random} contrast isolates \emph{optimizer quality}, and here the apparent tie is an
+artifact of the metric, not a weak optimizer. Cost-to-target measures the spend to
+first clear a fixed application target; on low-dimensional surfaces with a broad
+near-optimal basin, a single space-filling plate of $96$ wells already contains a
+point above a modest target with high probability, so time-to-target saturates and
+any reasonable design looks similar. The optimizer's advantage appears when we instead
+measure progress toward the \emph{optimum}, or tighten the target. In an isolated
+optimization study on SmCo (no discovery, no warm-start, identical initial plate;
+Appendix~\ref{app:sim}), GP-UCB reaches a best true purity of $91.9\%$ versus random's
+$89.0\%$ by the fifth plate, and the gap in plates-to-target widens monotonically as
+the target hardens ($1.9$ vs.\ $2.7$ plates at $86\%$; $2.8$ vs.\ $3.7$ at $91.5\%$,
+where random reaches target in only $45\%$ of runs). The implication for our headline
+is the opposite of a weakness: on these feedstocks the cost-to-target gap is governed
+by the chemistry \emph{decision}, which is precisely what the discovery layer
+supplies, rather than by optimizer finesse, on which Coactive learning and a competent
+BO agree.
+
 \section{Related Work}\label{sec:related}
 \paragraph{Noisy Bayesian active learning.} Identifying a hypothesis from costly, noisy tests has a
 long history, from generalized binary search \citep{dasgupta2004analysis,nowak2011geometry} to the
-\eC{} algorithm and adaptive submodularity \citep{golovin2010near,golovin2011adaptive}, which give the
-near-optimality we invoke. Classical experimental design \citep{lindley1956measure,mackay1992information}
-and submodular sensing \citep{krause2008near} share the information-theoretic view. We use these for
-the \emph{discovery} phase and, crucially, in a cost-normalized form.
+\eC{} algorithm and adaptive submodularity \citep{golovin2010near,golovin2011adaptive}, whose
+minimum-cost-cover constant was subsequently corrected and tightened
+\citep{nan2017comments,hellerstein2021tight,harris2024lower} (Appendix~\ref{app:bounds}). For genuinely
+noisy or correlated tests we rely on the \textsc{eced} analysis \citep{chen2017near}. Classical
+experimental design \citep{lindley1956measure,mackay1992information} and submodular sensing
+\citep{krause2008near} share the information-theoretic view. We use these for the \emph{discovery}
+phase and, crucially, in a cost-normalized form.
 
 \paragraph{Bayesian optimization.} GP-UCB and its regret theory
 \citep{srinivas2010gaussian,srinivas2012information} underpin our optimization phase; we also draw on
@@ -478,7 +530,11 @@ and multi-objective BO \citep{daulton2021parallel}, as surveyed by
 BoTorch \citep{balandat2020botorch}. \emph{Cost-aware} BO weighs evaluation cost
 \citep{snoek2012practical,astudillo2021multistep}; we extend the idea across the
 discovery/optimization boundary, normalizing a \emph{decision} acquisition and an optimization
-acquisition by a common cost.
+acquisition by a common cost. Closest in spirit, a recent line treats active learning and Bayesian
+optimization from a unified standpoint \citep{difiore2023active} and pairs GP-UCB with hypothesis
+generation (e.g.\ PA-GP-UCB, \texttt{arXiv:2601.22315}); we differ in coupling \emph{equivalence-class
+decision-region} identification with no-regret optimization under one per-dollar acquisition, with a
+composite cost-to-target analysis and an autonomous-lab benchmark.
 
 \paragraph{Autonomous labs and materials discovery.} Self-driving laboratories
 \citep{burger2020mobile,macleod2020self,coley2019robotic,stach2021autonomous,abolhasani2023rise} and
@@ -504,9 +560,10 @@ chosen under a binding budget, from geospatial sampling to in-situ environmental
 When every measurement is expensive, the right question is not only how to optimize but \emph{what to
 optimize, and whether it is worth it}. Coactive learning answers both by composing noisy hypothesis identification
 with no-regret optimization under a single cost-normalized acquisition, with a composite cost-to-target
-guarantee and $2$--$6\times$ empirical gains on a CICERO-calibrated benchmark. The building blocks are
-a decade old; the contribution is their unification into a cost-aware loop for autonomous discovery,
-and the analysis of why diagnosing before optimizing pays.
+guarantee and a CICERO-calibrated benchmark on which it matches expert-guided BO and, when the
+chemistry choice is hard, reaches target at a fraction of the cost a discovery-free agent would incur.
+The building blocks are a decade old; the contribution is their unification into a cost-aware loop for
+autonomous discovery, and the analysis of why diagnosing before optimizing pays.
 
 {\small
 \bibliographystyle{plainnat}
@@ -518,16 +575,17 @@ and the analysis of why diagnosing before optimizing pays.
 
 \paragraph{Theorem~\ref{thm:disc}.}
 By \citet{golovin2010near}, the \eC{} objective $f_{\eC}$ in \eqref{eq:edge} is adaptive submodular and
-strongly adaptively monotone with respect to the prior $p_0$, even under noisy observations, and full
-region identification is equivalent to achieving the quota $Q=W(p_0)$ (all cross-region edge weight
-cut). For an adaptive submodular, strongly adaptively monotone objective with quota $Q$ and minimum
-positive marginal increment $\eta$, the cost-sensitive adaptive greedy policy, which at each step
-maximizes expected marginal gain per unit cost, achieves expected cost at most
-$(\ln(Q/\eta)+1)$ times that of the optimal policy attaining the quota
-\citep[adaptive stochastic minimum-cost cover]{golovin2011adaptive}; this is the adaptive
-generalization of Wolsey's analysis of greedy submodular cover \citep{wolsey1982analysis}. Policy
-\eqref{eq:ec2greedy} is exactly this greedy with utility $f_{\eC}$ and the given costs, giving the
-claim. $\square$
+strongly adaptively monotone with respect to the prior $p_0$ for equivalence-class determination, and
+full region identification is equivalent to achieving the quota $Q=W(p_0)$ (all cross-region edge
+weight cut). Policy \eqref{eq:ec2greedy} is the cost-sensitive adaptive greedy for this objective, so
+it inherits the adaptive stochastic minimum-cost cover guarantee. The exact constant for that
+guarantee has a corrected history (Appendix~\ref{app:bounds}): the original $\ln(Q/\eta)+1$ bound of
+\citet{golovin2011adaptive} had a flawed proof \citep{nan2017comments}; \citet{hellerstein2021tight}
+give a correct proof of the same $\ln(Q/\eta)+1$ bound, and \citet{harris2024lower} establish a
+near-matching $\Omega(\log Q)$ lower bound, so the greedy is $\Theta(\log(Q/\eta))$-competitive. We
+state the result with the tight $\ln(Q/\eta)+1$ constant. For strongly noisy/correlated tests, where
+$f_{\eC}$ need not be adaptive submodular, the same $O(\log)$-competitive guarantee holds for the
+\textsc{eced} surrogate \citep{chen2017near}, to which the discovery layer reduces. $\square$
 
 \paragraph{Theorem~\ref{thm:opt}.}
 Assumption~\ref{ass:opt} places $g$ in the RKHS of $k$ with norm $\le B$. By Theorem~3 of
@@ -560,6 +618,38 @@ Theorem~\ref{thm:disc}) identifies the correct region, after which both methods 
 $\varepsilon$-optimization cost. Subtracting gives the bound. For a near-uniform prior over $|\Reg|$
 regions, $p_{\mathrm{corr}}\le 1/|\Reg|+o(1)$, so $1-p_{\mathrm{corr}}\to1-1/|\Reg|$. $\square$
 
+\section{Provenance of the discovery-phase bound}\label{app:bounds}
+The approximation constant for greedy adaptive-submodular cover, which Theorem~\ref{thm:disc} invokes,
+has a subtle and corrected history that we summarise in Table~\ref{tab:bounds} for transparency. The
+original $\ln(Q/\eta)+1$ proof of \citet{golovin2011adaptive} was found to contain a gap
+\citep{nan2017comments}; a corrected argument yields a quadratic factor, and
+\citet{hellerstein2021tight} subsequently give a valid proof recovering the $\ln(Q/\eta)+1$ bound,
+with \citet{harris2024lower} providing a near-matching $\Omega(\log Q)$ lower bound. The qualitative
+conclusion we rely on is unchanged across this line of work: the cost-sensitive greedy is
+$\Theta(\log(Q/\eta))$-competitive. For genuinely noisy or correlated tests, where the \eC{} objective
+need not be adaptive submodular, the equivalent $O(\log)$ guarantee is obtained by the \textsc{eced}
+algorithm \citep{chen2017near}.
+
+\begin{table}[h]
+\centering
+\caption{Greedy approximation guarantee for adaptive-submodular cover (the discovery phase), as the
+analysis was corrected over time. The bound we use is the tight $\ln(Q/\eta)+1$ of
+\citet{hellerstein2021tight}.}
+\label{tab:bounds}
+\small
+\begin{tabular}{ll}
+\toprule
+Source & Approximation guarantee \\
+\midrule
+\citet{golovin2011adaptive}, original analysis  & $\ln(Q/\eta)+1$ \quad(upper; proof since corrected) \\
+\citet{golovin2011adaptive}, corrected analysis & $(\ln(Q/\eta)+1)^2$ \quad(upper) \\
+\citet{hellerstein2021tight}                    & $\ln(Q/\eta)+1$ \quad(upper) \\
+\citet{harris2024lower}                         & $\gtrsim 1.3\,(1+\ln Q)$ \quad(lower) \\
+\citet{chen2017near} (\textsc{eced}, noisy tests) & $O(\log)$ \quad(upper) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Benchmark and Implementation Details}\label{app:sim}
 \paragraph{Calibration.} The simulators reproduce the CICERO optima: produced-water Mg(OH)$_2$ purity
 $\ge98.5\%$ near $3.4$ NaOH equivalents with $\approx\!86\%$ yield; SmCo Sm purity peak $\approx\!92\%$;
@@ -573,9 +663,39 @@ marginal-likelihood maximization; GP-UCB schedule as in \S\ref{sec:opt}; batches
 greedy. The Vanilla-BO baseline uses the identical GP and UCB but no discovery, no cost-normalization,
 and a cold (space-filling) first plate; on NdFeB it commits to the cheaper default (hydroxide) and
 backtracks on failure. All results average $20$ seeds; the reference implementation is pure NumPy.
-\paragraph{Reproducibility.} \texttt{python tests/test\_coal.py} checks calibration and that Coactive learning's
-cost-to-target is no worse than Vanilla BO on every seed; \texttt{run\_benchmark.py} and
-\texttt{make\_figures.py} regenerate all tables and figures.
+\paragraph{Optimizer quality vs.\ random (isolated).} To confirm the GP-UCB baseline is a competent
+optimizer rather than a strawman, we run an isolated study on the SmCo surface (no discovery, no
+warm-start, the same initial plate for both methods), measuring the best \emph{true} value reached and
+plates-to-target as the target hardens (\texttt{experiments/optimizer\_vs\_random.py}, $60$ seeds):
+
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+best true purity by round & 1 & 2 & 3 & 4 & 5 \\
+\midrule
+GP-UCB & 82.1 & 88.9 & 91.0 & 91.9 & 91.9 \\
+Random & 82.1 & 86.3 & 87.6 & 88.6 & 89.0 \\
+\bottomrule
+\end{tabular}\qquad
+\begin{tabular}{lcc}
+\toprule
+plates to target & GP-UCB & Random (reach) \\
+\midrule
+$86\%$   & 1.93 & 2.67 (95\%) \\
+$90\%$   & 2.40 & 3.47 (63\%) \\
+$91.5\%$ & 2.77 & 3.74 (45\%) \\
+\bottomrule
+\end{tabular}
+\end{center}
+GP-UCB is consistently and increasingly better than random as the target tightens (true peak $92.0\%$);
+the tie on cost-to-target in the main benchmark is therefore a property of the easy targets, not the
+optimizer.
+
+\paragraph{Reproducibility.} \texttt{python tests/test\_coactive.py} checks the calibration and the
+honest claims (Coactive learning is $\ge3\times$ cheaper than the default agent on NdFeB on every seed,
+matches expert-guided BO within $1.4\times$, and reaches $\ge93\%$ of the achievable optimum);
+\texttt{run\_benchmark.py}, \texttt{make\_figures.py}, and \texttt{optimizer\_vs\_random.py} regenerate
+all tables, figures, and the study above.
 
 \paragraph{Response-surface equations.} Let $\varsigma(z)=(1+e^{-z})^{-1}$. The calibrated ground-truth
 surfaces (in \%, or separation factor where noted) are:

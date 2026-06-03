@@ -1,17 +1,20 @@
 \begin{tabular}{llcc}
 \toprule
-Feedstock & Method & Experiments-to-target & Cost-to-target (\$) \\
+Feedstock & Method & Cost-to-target (\$) & Best achieved (true) \\
 \midrule
-Produced water (Mg) & \textbf{Coactive learning} & \textbf{100 $\pm$ 0} & \textbf{4,980} \\
- & Vanilla BO & 202 $\pm$ 29 & 10,080 \\
- & Random search & 197 $\pm$ 21 & 9,840 \\
+Produced water (Mg) (opt 99.21) & \textbf{Coactive learning} & \textbf{4,980} & \textbf{99.2} \\
+ & Vanilla BO (expert chemistry) & 5,370 & 99.1 \\
+ & Vanilla BO (default chemistry) & 5,370 & 99.1 \\
+ & Random search & 5,130 & 99.1 \\
 \midrule
-SmCo (Sm) & \textbf{Coactive learning} & \textbf{99 $\pm$ 0} & \textbf{4,960} \\
- & Vanilla BO & 293 $\pm$ 77 & 14,640 \\
- & Random search & 298 $\pm$ 100 & 14,880 \\
+SmCo (Sm) (opt 92) & \textbf{Coactive learning} & \textbf{7,600} & \textbf{88.9} \\
+ & Vanilla BO (expert chemistry) & 9,450 & 90.4 \\
+ & Vanilla BO (default chemistry) & 9,450 & 90.4 \\
+ & Random search & 10,170 & 86.8 \\
 \midrule
-NdFeB (Fe/REE) & \textbf{Coactive learning} & \textbf{100 $\pm$ 0} & \textbf{4,985} \\
- & Vanilla BO & 576 $\pm$ 0 & 28,800 \\
- & Random search & 576 $\pm$ 0 & 28,800 \\
+NdFeB (Fe/REE) (opt 215.99) & \textbf{Coactive learning} & \textbf{4,985} & \textbf{215.9} \\
+ & Vanilla BO (expert chemistry) & 4,890 & 216.0 \\
+ & Vanilla BO (default chemistry) & 24,090 & 215.9 \\
+ & Random search & 24,090 & 215.2 \\
 \bottomrule
 \end{tabular}

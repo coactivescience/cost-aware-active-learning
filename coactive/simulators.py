@@ -158,7 +158,9 @@ def get_feedstock(name: str) -> dict:
                                 [0.15, 0.05, 0.80]]},
             ],
             "winning_class": 0,
-            "baseline_choice": 1,   # vanilla BO chases Cu (highest per-atom value)
+            # Mg is the obvious target here, so a discovery-free default agrees with
+            # the expert; discovery adds no cost benefit on this feedstock (only overhead).
+            "baseline_choice": 0,
         }
 
     if name == "smco":
@@ -198,7 +200,8 @@ def get_feedstock(name: str) -> dict:
                                 [0.30, 0.30, 0.40]]},
             ],
             "winning_class": 0,
-            "baseline_choice": 1,   # vanilla BO commits to hydroxide on Co
+            # Sm is the intended target; default agrees with the expert here too.
+            "baseline_choice": 0,
         }
 
     if name == "ndfeb":
