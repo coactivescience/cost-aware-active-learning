@@ -12,9 +12,9 @@ imply (same target+reagent => same class). We draw "edges" between every pair
 of hypotheses in *different* classes, weighted by the product of their
 posterior probabilities. Each cheap diagnostic assay, when observed, cuts the
 edges between hypotheses its outcome renders inconsistent. EC^2 greedily runs
-the assay that cuts the most expected edge weight *per dollar*, exploiting the
-adaptive submodularity of the edge-cutting objective to get near-optimal,
-cost-aware test selection even when observations are noisy.
+the assay with the largest expected reduction per dollar. Note: this implementation
+evaluates the objective at the current posterior (posterior decision-region
+impurity); no competitive-ratio guarantee is claimed for it.
 
 When the posterior concentrates on a single equivalence class we stop
 diagnosing and hand the winning chemistry to the GP-UCB optimisation layer.
@@ -39,6 +39,13 @@ class EC2Selector:
         self.classes = np.array([h["class_id"] for h in hypotheses])
         self.weights = np.array([h["prior"] for h in hypotheses], dtype=float)
         self.weights /= self.weights.sum()
+        for t in tests:
+            L = np.asarray(t["likelihood"], dtype=float)
+            assert L.shape[0] == self.n, f"likelihood rows != hypotheses in {t['name']}"
+            assert np.allclose(L.sum(axis=1), 1.0, atol=1e-6), f"rows of {t['name']} must sum to 1"
+        # note: winning_hypothesis() returns the max-probability individual
+        # hypothesis; when regions contain multiple hypotheses, act on
+        # winning_class() (the aggregated decision region) instead.
         self.run_tests: List[str] = []
 
     # ---- edge-weight objective ------------------------------------------

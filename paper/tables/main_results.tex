@@ -2,19 +2,22 @@
 \toprule
 Feedstock & Method & Cost-to-target (\$) & Best achieved (true) \\
 \midrule
-Produced water (Mg) (opt 99.21) & \textbf{Coactive learning} & \textbf{4,980} & \textbf{99.2} \\
- & Vanilla BO (expert chemistry) & 5,370 & 99.1 \\
- & Vanilla BO (default chemistry) & 5,370 & 99.1 \\
- & Random search & 5,130 & 99.1 \\
+Produced water (Mg) (opt 99.2) & \textbf{Coactive learning} & \textbf{4,980 $\pm$ 0} & \textbf{99.2} \\
+ & Oracle-pathway BO & 5,370 $\pm$ 1,440 & 99.1 \\
+ & Split-plate BO & 5,370 $\pm$ 1,440 & 99.1 \\
+ & Commit-first BO & 5,370 $\pm$ 1,440 & 99.1 \\
+ & Random search & 5,130 $\pm$ 1,046 & 99.1 \\
 \midrule
-SmCo (Sm) (opt 92) & \textbf{Coactive learning} & \textbf{7,600} & \textbf{88.9} \\
- & Vanilla BO (expert chemistry) & 9,450 & 90.4 \\
- & Vanilla BO (default chemistry) & 9,450 & 90.4 \\
- & Random search & 10,170 & 86.8 \\
+SmCo (Sm) (opt 92.0) & \textbf{Coactive learning} & \textbf{7,600 $\pm$ 4,150} & \textbf{88.9} \\
+ & Oracle-pathway BO & 9,450 $\pm$ 3,552 & 90.4 \\
+ & Split-plate BO & 9,450 $\pm$ 3,552 & 90.4 \\
+ & Commit-first BO & 9,450 $\pm$ 3,552 & 90.4 \\
+ & Random search & 10,170 $\pm$ 5,011 & 86.8 \\
 \midrule
-NdFeB (Fe/REE) (opt 215.99) & \textbf{Coactive learning} & \textbf{4,985} & \textbf{215.9} \\
- & Vanilla BO (expert chemistry) & 4,890 & 216.0 \\
- & Vanilla BO (default chemistry) & 24,090 & 215.9 \\
- & Random search & 24,090 & 215.2 \\
+NdFeB (Fe/REE) (opt 216.0) & \textbf{Coactive learning} & \textbf{4,985 $\pm$ 0} & \textbf{215.9} \\
+ & Oracle-pathway BO & 4,890 $\pm$ 0 & 216.0 \\
+ & Split-plate BO & 4,890 $\pm$ 0 & 215.9 \\
+ & Commit-first BO & 24,090 $\pm$ 0 & 215.9 \\
+ & Random search & 24,090 $\pm$ 0 & 215.2 \\
 \bottomrule
 \end{tabular}

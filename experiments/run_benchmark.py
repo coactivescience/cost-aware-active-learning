@@ -3,11 +3,12 @@
 Run the full Coactive learning benchmark: every method x feedstock x seed.
 
 Methods compared:
-  coactive        - automated cost-aware discovery + cost-aware GP-UCB optimization
-  vanilla_oracle  - standard BO GIVEN the correct chemistry by an expert (steelman)
-  vanilla_bo      - discovery-free BO committing to a plausible default chemistry
+  coactive        - two-stage policy: priced discrimination, then batch GP-UCB
+  vanilla_oracle  - Oracle-pathway BO (given the correct pathway; upper reference)
+  split_plate     - first plate split across candidate pathways, then BO
+  vanilla_bo      - Commit-first BO (default pathway; simulated stress test)
   random          - random search (floor)
-  no_disc/no_cost/no_warm - ablations of Coactive
+  no_disc/no_cost/no_warm - ablations
 
 Writes:
   results/benchmark.json    aggregates (mean/std, reached, best-true) + tracks + true optima
@@ -30,7 +31,7 @@ TABLES = os.path.join(ROOT, "paper", "tables"); os.makedirs(TABLES, exist_ok=Tru
 
 FEEDSTOCKS = ["produced_water", "smco", "ndfeb"]
 FS_LABEL = {"produced_water": "Produced water (Mg)", "smco": "SmCo (Sm)", "ndfeb": "NdFeB (Fe/REE)"}
-METHOD_ORDER = ["coactive", "vanilla_oracle", "vanilla_bo", "random", "no_disc", "no_cost", "no_warm"]
+METHOD_ORDER = ["coactive", "vanilla_oracle", "split_plate", "vanilla_bo", "random", "no_disc", "no_cost", "no_warm"]
 TRACK_METHODS = ["coactive", "vanilla_oracle", "vanilla_bo"]
 
 
@@ -56,7 +57,7 @@ def main(n_seeds=20):
                            "exp_mean": float(np.mean(e2t)),
                            "best_true_mean": float(np.mean(bt)), "reached_frac": float(np.mean(reach)),
                            "n": n_seeds}
-    # insurance factor: cost of the discovery-free default agent / Coactive
+    # cost ratio vs the commit-first baseline
     for fs in FEEDSTOCKS:
         base = agg[fs]["vanilla_bo"]["cost_mean"]
         for mk in METHOD_ORDER:
@@ -85,14 +86,14 @@ def _write_tables(agg, true_opt):
     # Main: cost-to-target and best-true achieved, for the four headline methods.
     rows = [r"\begin{tabular}{llcc}", r"\toprule",
             r"Feedstock & Method & Cost-to-target (\$) & Best achieved (true)" + EOL, r"\midrule"]
-    show = [("coactive", "Coactive learning"), ("vanilla_oracle", "Vanilla BO (expert chemistry)"),
-            ("vanilla_bo", "Vanilla BO (default chemistry)"), ("random", "Random search")]
+    show = [("coactive", "Coactive learning"), ("vanilla_oracle", "Oracle-pathway BO"),
+            ("split_plate", "Split-plate BO"), ("vanilla_bo", "Commit-first BO"), ("random", "Random search")]
     for fs in FEEDSTOCKS:
         unit = "%" if agg[fs]["coactive"].get("metric") == "purity" else ""
         for i, (mk, label) in enumerate(show):
             a = agg[fs][mk]
-            lab = f"{FS_LABEL[fs]} (opt {true_opt[fs]:g})" if i == 0 else ""
-            cost = "{:,.0f}".format(a["cost_mean"]); bt = "{:.1f}".format(a["best_true_mean"])
+            lab = f"{FS_LABEL[fs]} (opt {true_opt[fs]:.1f})" if i == 0 else ""
+            cost = "{:,.0f} $\\pm$ {:,.0f}".format(a["cost_mean"], a["cost_std"]); bt = "{:.1f}".format(a["best_true_mean"])
             if mk == "coactive":
                 label, cost, bt = _b(label), _b(cost), _b(bt)
             rows.append(" & ".join([lab, label, cost, bt]) + EOL)

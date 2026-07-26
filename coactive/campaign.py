@@ -7,9 +7,9 @@ GP-UCB Bayesian-optimization loop:
   * discovery:  run cost-aware EC^2 to identify the decision region, instead of
                 committing to a naive default after a full characterisation plate;
   * cost_aware: score candidate actions by expected utility *per dollar*;
-  * warm_start: seed the first optimisation plate from a transfer prior.
+  * warm_start: center-biased initial design for the first plate.
 
-Setting all three off recovers the CICERO-style vanilla-BO baseline.
+Setting all three off recovers a standard single-pathway BO loop.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -24,7 +24,7 @@ WELL_COST = 50.0
 CONDITIONS_PER_PLATE = 8
 REPLICATES = 12
 PLATE_COST = CONDITIONS_PER_PLATE * REPLICATES * WELL_COST
-# A discovery-free agent still characterises the feedstock to pick a target, but
+# A pathway-committed agent still characterises the feedstock to pick a target, but
 # this is a single ICP-MS reading (as in CICERO), NOT a full 96-well plate.
 CHAR_COST = 90.0
 
@@ -34,24 +34,29 @@ HEADLINE_STAGE = {"produced_water": "mg_recovery", "smco": "sm_recovery", "ndfeb
 @dataclass(frozen=True)
 class Method:
     name: str
-    discovery: bool          # run cost-aware EC^2 to choose the chemistry
+    discovery: bool          # run the cost-sensitive discrimination phase
     cost_aware: bool         # cost-normalized acquisition in the optimization phase
-    warm_start: bool         # seed plate 1 from a (non-oracle) central prior
+    warm_start: bool         # center-biased initial design (no optimum knowledge)
     acq: str = "ucb"         # "ucb" | "log_ei" | "random"
-    oracle_reagent: bool = False  # given the correct chemistry by an expert (steelman baseline)
+    oracle_reagent: bool = False  # given the correct pathway in advance (upper reference)
+    split_first: bool = False     # first plate split across candidate reagent pathways
 
 
 # canonical method set used throughout the paper
 METHODS = {
     "coactive":      Method("Coactive learning", discovery=True,  cost_aware=True,  warm_start=True),
-    "no_disc":       Method("w/o discovery",     discovery=False, cost_aware=True,  warm_start=True),
+    "no_disc":       Method("w/o discrimination", discovery=False, cost_aware=True,  warm_start=True),
     "no_cost":       Method("w/o cost-aware",    discovery=True,  cost_aware=False, warm_start=True),
-    "no_warm":       Method("w/o warm-start",    discovery=True,  cost_aware=True,  warm_start=False),
-    # Steelman baseline: standard BO given the correct chemistry by a domain expert.
-    "vanilla_oracle":Method("Vanilla BO (expert chemistry)", discovery=False, cost_aware=False,
+    "no_warm":       Method("w/o center-biased init", discovery=True, cost_aware=True, warm_start=False),
+    # Upper reference: standard BO given the correct pathway in advance.
+    "vanilla_oracle":Method("Oracle-pathway BO", discovery=False, cost_aware=False,
                             warm_start=False, oracle_reagent=True),
-    # Realistic discovery-free agent: commits to a plausible default chemistry.
-    "vanilla_bo":    Method("Vanilla BO (default chemistry)", discovery=False, cost_aware=False, warm_start=False),
+    # Commit-first baseline: commits to a plausible default pathway, backtracks on failure.
+    "vanilla_bo":    Method("Commit-first BO",   discovery=False, cost_aware=False, warm_start=False),
+    # Stronger baseline: splits the first plate across candidate reagent pathways,
+    # commits to the best-observed pathway, then optimizes within it.
+    "split_plate":   Method("Split-plate BO",    discovery=False, cost_aware=False,
+                            warm_start=False, split_first=True),
     "random":        Method("Random search",     discovery=False, cost_aware=False, warm_start=False, acq="random"),
 }
 
@@ -130,11 +135,37 @@ def _run_stage(stage, method, rng, start_exp, start_cost, max_rounds, wrong_reag
     reached_e = reached_c = None; best = -np.inf; best_true = -np.inf; best_x = bounds.mean(axis=1)
 
     for r in range(max_rounds):
+        if r == 0 and method.split_first and stage["id"] == "fe_removal":
+            # Split-plate baseline: first plate divided across the candidate reagent
+            # pathways (hydroxide, oxalate); commit to the best-observed pathway.
+            half = CONDITIONS_PER_PLATE // 2
+            Xh = _lhs(bounds, half, rng); Xo = _lhs(bounds, half, rng)
+            th = np.asarray(sim.ndfeb_feREE_sepfactor(Xh[:, 0], "hydroxide"), float)
+            to = np.asarray(sim.ndfeb_feREE_sepfactor(Xo[:, 0], "oxalate"), float)
+            oh = sim.observe(th, rng, lo=0); oo = sim.observe(to, rng, lo=0)
+            cum_e += CONDITIONS_PER_PLATE * REPLICATES; cum_c += PLATE_COST
+            if float(oo.max()) >= float(oh.max()):
+                purity_fn, yield_fn, reagent = stage["purity_fn"], stage["yield_fn"], stage["reagent"]
+                X = Xo.copy(); P = oo.copy(); Ptrue = to.copy()
+            else:
+                purity_fn = lambda Z: sim.ndfeb_feREE_sepfactor(Z[:, 0], "hydroxide")
+                yield_fn = lambda Z: sim.ndfeb_feREE_yield(Z[:, 0], "hydroxide")
+                reagent = "hydroxide"
+                X = Xh.copy(); P = oh.copy(); Ptrue = th.copy()
+            Y = np.concatenate([Y, np.zeros(len(P))])
+            bi = int(np.argmax(P)); best = float(P[bi]); best_x = X[bi]
+            best_true = float(Ptrue.max())
+            track.append({"exp": cum_e, "cost": cum_c, "metric": _round(best), "true": _round(best_true)})
+            if reached_e is None and best >= target:
+                reached_e, reached_c = cum_e, cum_c
+            rounds.append({"round": 1, "reagent": "split: hydroxide | oxalate",
+                           "best": _round(best), "batch": []})
+            continue
         if r == 0:
             base = _lhs(bounds, CONDITIONS_PER_PLATE, rng)
             if method.warm_start:
-                # non-oracle prior: a mild bias toward the domain centre, NOT the
-                # optimum. (Transfer-style head start, no knowledge of the argmax.)
+                # center-biased initial design: a mild bias toward the domain
+                # centre, with no knowledge of the optimum location.
                 Xq = 0.6 * base + 0.4 * bounds.mean(axis=1)
             else:
                 Xq = base
@@ -203,7 +234,7 @@ def run_campaign(fs_name: str, method, seed: int = 0, keep_grids: bool = False) 
     if method.discovery:
         disc = _run_discovery(fs, rng); cum_e += disc["experiments"]; cum_c += disc["cost"]
     else:
-        # discovery-free: one ICP-MS characterisation, then commit to a chemistry.
+        # no discrimination stage: one ICP-MS characterisation, then commit to a chemistry.
         # The expert (oracle) commits correctly; the naive agent commits to a default.
         idx = fs["winning_class"] if method.oracle_reagent else fs["baseline_choice"]
         choice = fs["hypotheses"][idx]

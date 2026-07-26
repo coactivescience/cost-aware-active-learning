@@ -1,5 +1,5 @@
 """
-Ground-truth feedstock simulators, calibrated to the PNNL CICERO paper
+CICERO-inspired synthetic feedstock simulators, constrained by selected endpoints of
 (Ritchhart, Allec, ... Ziatdinov, Nakouzi, "Agentic workflow enables the
 recovery of critical materials from complex feedstocks via selective
 precipitation", 2603.15491v1).
@@ -158,7 +158,7 @@ def get_feedstock(name: str) -> dict:
                                 [0.15, 0.05, 0.80]]},
             ],
             "winning_class": 0,
-            # Mg is the obvious target here, so a discovery-free default agrees with
+            # Mg is the obvious target here, so a committed default agrees with
             # the expert; discovery adds no cost benefit on this feedstock (only overhead).
             "baseline_choice": 0,
         }

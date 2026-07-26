@@ -39,7 +39,7 @@ def test_discovery_saves_on_ndfeb_every_seed():
 
 
 def test_coactive_matches_expert_bo():
-    # Across feedstocks, Coactive should match expert-guided BO within a small factor
+    # Across feedstocks, the two-stage policy stays within a small factor of Oracle-pathway BO
     # (it neither needs the expert nor pays a large premium for the discovery step).
     for fs in FEEDSTOCKS:
         co = np.mean([run_campaign(fs, "coactive", seed=s)["summary"]["cost_to_target"] for s in range(8)])
@@ -64,8 +64,8 @@ def test_discovery_is_dominant_lever():
 
 if __name__ == "__main__":
     test_simulators_match_paper(); print("[ok] simulators match the PNNL paper")
-    test_discovery_saves_on_ndfeb_every_seed(); print("[ok] Coactive >=3x cheaper than default agent on NdFeB, every seed")
-    test_coactive_matches_expert_bo(); print("[ok] Coactive matches expert-guided BO within 1.4x on all feedstocks")
+    test_discovery_saves_on_ndfeb_every_seed(); print("[ok] Coactive >=3x cheaper than commit-first baseline on NdFeB, every seed")
+    test_coactive_matches_expert_bo(); print("[ok] Coactive within 1.4x of Oracle-pathway BO on all feedstocks")
     test_coactive_is_near_optimal(); print("[ok] Coactive reaches >=93% of the achievable optimum")
     test_discovery_is_dominant_lever(); print("[ok] discovery is the dominant lever on NdFeB")
     print("ALL TESTS PASSED")

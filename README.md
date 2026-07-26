@@ -2,8 +2,8 @@
 
 Reference implementation, benchmark, and reproducibility code for the paper:
 
-> **Cost-Aware Active Learning for Autonomous Materials Discovery: Unifying Noisy
-> Hypothesis Identification and No-Regret Optimization.**
+> **Cost-Aware Recovery-Pathway Identification and Bayesian Optimization for
+> Autonomous Materials Discovery.**
 > Debajyoti Ray and Niranjan Srinivas (Coactive Science), 2026.
 > [`paper/coactive.pdf`](paper/coactive.pdf)
 
@@ -16,19 +16,18 @@ loop for autonomous wet-chemistry campaigns:
   identify *which* decision region (target metal × reagent) to commit to.
 - **Optimization.** **GP-UCB** no-regret Gaussian-process optimization (Srinivas,
   Krause, Kakade & Seeger, ICML 2010; Test-of-Time 2020) tunes the committed chemistry.
-- **Unification.** A single **cost-normalized acquisition** (expected utility per
-  dollar) arbitrates between cheap diagnostics and expensive optimization plates,
-  plus cross-feedstock **warm-starting**.
+- **Two stages, priced explicitly.** The stage utilities are not directly compared
+  (different units); initialization is a center-biased design, not transfer.
 
-On an autonomous-lab benchmark calibrated to the published PNNL CICERO results
-(Ritchhart et al., 2026), Coactive learning **matches expert-guided Bayesian
-optimization without being given the chemistry**, and on the feedstock where the
+On a CICERO-inspired synthetic benchmark constrained by selected published results
+(Ritchhart et al., 2026), Coactive learning **performs comparably to Oracle-pathway BO and a split-plate baseline, without an
+oracle pathway label**, and on the feedstock where the
 chemistry choice is non-obvious (NdFeB) it reaches target at **roughly one-fifth
-the cost** of a discovery-free agent that commits to a plausible but wrong default
-(hydroxide instead of oxalate, a failure mode CICERO itself documents).
+the cost** of a simulated commit-first baseline that selects a plausible but inferior default
+(hydroxide instead of oxalate; a simulated scenario motivated by the hydroxide-oxalate contrast CICERO reports).
 
-> **What this repository is (and is not).** The "lab" here is a *calibrated
-> simulator* of CICERO's published measurements, not new wet-lab experiments. The
+> **What this repository is (and is not).** The "lab" here is an *endpoint-constrained
+> synthetic simulator* of CICERO's published measurements, not new wet-lab experiments. The
 > point is to isolate and benchmark the decision policy. `tests/test_coactive.py`
 > checks the calibration against the paper's reported optima.
 
@@ -74,9 +73,9 @@ Then open `app/index.html` in a browser to explore the campaigns interactively
    equivalents at ~86% yield; Sm purity peak ~92%; oxalate Fe/REE separation
    factor ~200 with hydroxide collapsing at high concentration; Nd/Pr separation
    up to ~1.34), and
-2. on NdFeB, Coactive learning reaches target at **≥3× lower cost than the
-   discovery-free default agent on every seed**;
-3. across feedstocks, Coactive learning **matches expert-guided BO within 1.4×**
+2. on NdFeB, the two-stage policy reaches target at **≥3× lower cost than the
+   commit-first baseline on every seed**;
+3. across feedstocks, Coactive learning **is within 1.4× of Oracle-pathway BO**
    and reaches **≥93% of the achievable optimum**; and
 4. removing the discovery phase erases the NdFeB advantage (the dominant lever).
 
@@ -85,17 +84,17 @@ Then open `app/index.html` in a browser to explore the campaigns interactively
 `run_benchmark.py` prints a table and writes `results/benchmark.json`. Cost-to-target
 (\$) and best **true** value reached, against the achievable optimum:
 
-| Feedstock (optimum) | Coactive | Vanilla BO (expert) | Vanilla BO (default) | Random |
+| Feedstock (optimum) | Coactive | Oracle-pathway | Split-plate | Commit-first | Random |
 |---|---|---|---|---|
-| Produced water (99.2%) | $4,980 · 99.2 | $5,370 · 99.1 | $5,370 · 99.1 | $5,130 · 99.1 |
-| SmCo (92.0%)           | $7,600 · 88.9 | $9,450 · 90.4 | $9,450 · 90.4 | $10,170 · 86.8 |
-| NdFeB (216, sep.)      | $4,985 · 215.9 | $4,890 · 216.0 | **$24,090 · 215.9** | $24,090 · 215.2 |
+| Produced water (99.2%) | $4,980 | $5,370 | $5,370 | $5,370 | $5,130 |
+| SmCo (92.0%)           | $7,600 | $9,450 | $9,450 | $9,450 | $10,170 |
+| NdFeB (216, sep.)      | $4,985 | $4,890 | $4,890 | **$24,090** | $24,090 |
 
-Read this honestly: Coactive learning **ties the expert-guided baseline** everywhere
-(it never needs to be told the chemistry), and its large win is concentrated on
-**NdFeB**, where a discovery-free agent commits to the plausible default (hydroxide)
+The two-stage policy ties Oracle-pathway and Split-plate BO everywhere, and its
+large margin is only over the commit-first stress test, concentrated on
+**NdFeB**, where the simulated commit-first baseline selects the plausible default (hydroxide)
 and must backtrack to oxalate — costing ~4.8× more. On produced water and SmCo the
-target is obvious, so the expert and default baselines coincide and discovery is a
+target is obvious, so the pathway-informed baselines coincide and discrimination is a
 small overhead, not a saving (on the 1-D produced-water case random is competitive).
 The script also writes the LaTeX tables consumed by the paper.
 
@@ -112,7 +111,7 @@ EC² decision-region posterior. These are exactly the figures in the paper.
 
 ```bash
 cd paper
-latexmk -pdf coactive.tex     # -> coactive.pdf (11 pages)
+latexmk -pdf coactive.tex     # -> coactive.pdf (14 pages)
 ```
 
 See [`paper/README.md`](paper/README.md) for the arXiv upload file list.
@@ -131,7 +130,7 @@ print(r["summary"])
 #  'reached': True, 'exp_to_target': 100, 'cost_to_target': 4985.0, ...}
 
 # baselines and ablations (drop one ingredient at a time):
-#   coactive · no_disc · no_cost · no_warm · vanilla_bo · random
+#   coactive · vanilla_oracle · split_plate · vanilla_bo · random · no_disc · no_cost · no_warm
 for name in METHODS:
     run_campaign("smco", name, seed=0)
 ```
@@ -148,7 +147,7 @@ coactive/              the framework (NumPy only)
   gp.py                exact GP regression (RBF/ARD, Cholesky, marginal-likelihood fit)
   acquisition.py       GP-UCB (Srinivas beta-schedule), LogEI, Thompson, cost-normalized
   ec2.py               EC^2 edge-cutting decision-region identification (noisy AL)
-  simulators.py        CICERO-calibrated feedstock ground truth + EC^2 problems
+  simulators.py        CICERO-inspired synthetic surfaces + discrimination problems
   campaign.py          closed-loop orchestrator + ablation/baseline configs (Method)
 experiments/
   run_benchmark.py     methods x feedstocks x seeds -> results/*.json, paper tables

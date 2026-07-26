@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coactive"
+version = "0.1.0"
+description = "Coactive learning: cost-aware active learning for autonomous materials discovery (EC^2 discovery + GP-UCB optimization, unified by a cost-normalized acquisition)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Debajyoti Ray" },
+  { name = "Niranjan Srinivas" },
+]
+dependencies = ["numpy>=1.21"]
+
+[project.urls]
+Homepage = "https://github.com/coactive-science/cost-aware-active-learning"
+
+[tool.setuptools]
+packages = ["coactive"]

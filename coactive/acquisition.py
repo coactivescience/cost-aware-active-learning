@@ -12,10 +12,9 @@ for a finite candidate domain D (Theorem 1, discrete case). LogEI (the numerical
 stable Expected Improvement of Ament et al., 2023) is included as a precision
 alternative, and Thompson sampling supports high-throughput plate batches.
 
-Coactive's differentiator lives in `cost_normalized`: every candidate is scored
-by *expected utility per dollar*, so the loop can rationally trade a cheap
-diagnostic against an expensive optimisation plate. This is the "missing
-primitive" when cost-per-measurement is binding.
+`cost_normalized` divides a non-negative utility by per-action cost. With uniform
+plate costs it is a constant rescaling and does not change selections; it is
+provided for heterogeneous-cost settings.
 """
 
 from __future__ import annotations
@@ -55,7 +54,7 @@ def ucb(mean, std, sqrt_beta: float) -> np.ndarray:
 
 
 def log_ei(mean, std, best_f: float, xi: float = 0.01) -> np.ndarray:
-    """Log Expected Improvement (numerically stable EI)."""
+    """Logarithm of ordinary expected improvement (not the specialized LogEI algorithm of Ament et al.)."""
     std = np.maximum(std, 1e-9)
     imp = mean - best_f - xi
     z = imp / std

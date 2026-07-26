@@ -13,8 +13,8 @@ The framework couples two foundational results:
   * GP-UCB no-regret Gaussian-process optimization (Srinivas, Krause, Kakade &
     Seeger, 2010) for the OPTIMIZATION phase, which tunes the committed chemistry.
 
-The two phases are unified by a single cost-normalized acquisition (expected
-utility per unit cost) and by cross-task warm-starting.
+The two stages are priced explicitly; their stage-specific utilities are not
+directly compared (different units). Initialization uses a center-biased design.
 """
 from .gp import GaussianProcess
 from .ec2 import EC2Selector

@@ -51,9 +51,9 @@ def _step_interp(track, xgrid, key="true"):
 def fig_convergence():
     """Best TRUE value found vs experiments, with the achievable optimum as a ceiling."""
     fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4))
-    series = [("vanilla_bo", COPPER, "Vanilla BO (default)"),
-              ("vanilla_oracle", GREEN, "Vanilla BO (expert)"),
-              ("coactive", CYAN, "Coactive learning")]
+    series = [("vanilla_bo", COPPER, "Commit-first BO"),
+              ("vanilla_oracle", GREEN, "Oracle-pathway BO"),
+              ("coactive", CYAN, "Coactive (two-stage)")]
     for ax, fs in zip(axes, FS):
         tgt = _target_for(fs); metric = _metric_for(fs); opt = B["true_optimum"][fs]
         xmax = max(max(p["exp"] for p in t) for m in series for t in B["tracks"][fs][m[0]])
@@ -90,7 +90,7 @@ def fig_ablation():
     """Cost-to-target by ablation (absolute dollars; log scale spans the NdFeB gap)."""
     methods = ["coactive", "no_disc", "no_cost", "no_warm", "vanilla_bo"]
     names = {"coactive": "Coactive", "no_disc": "w/o discovery", "no_cost": "w/o cost-aware",
-             "no_warm": "w/o warm-start", "vanilla_bo": "Vanilla BO (default)"}
+             "no_warm": "w/o warm-start", "vanilla_bo": "Commit-first BO"}
     colors = {"coactive": CYAN, "no_disc": COPPER, "no_cost": GREY, "no_warm": "#b58bd6",
               "vanilla_bo": "#9aa7b8"}
     fig, ax = plt.subplots(figsize=(5.2, 2.5))
